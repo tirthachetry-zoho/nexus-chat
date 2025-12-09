@@ -1,0 +1,69 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Users collection rules
+    match /users/{userId} {
+      // Users can read their own profile and others can read for search/friends
+      allow read: if request.auth != null;
+      
+      // Users can create their own profile
+      allow create: if request.auth != null && 
+        request.auth.uid == userId &&
+        request.resource.data.uid == request.auth.uid;
+      
+      // Users can update their own profile or add themselves to others' friends list
+      allow update: if request.auth != null && 
+        (
+          // User can update their own profile
+          request.auth.uid == userId ||
+          // User can add themselves to someone's friends list
+          (
+            request.resource.data.keys().hasAll(['friends']) &&
+            request.auth.uid in request.resource.data.friends
+          ) ||
+          // User can update their status
+          request.resource.data.keys().hasAll(['status', 'lastSeen'])
+        );
+    }
+    
+    // Global messages - any authenticated user can read and write
+    match /messages/{messageId} {
+      allow read, write: if request.auth != null;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.uid &&
+        request.resource.data.keys().hasAll(['text', 'uid', 'email', 'timestamp']);
+      allow delete: if request.auth != null && 
+        request.auth.uid == resource.data.uid;
+    }
+    
+    // Private messages - only participants can read and write
+    match /privateMessages/{messageId} {
+      allow read, write: if request.auth != null && 
+        request.auth.uid in resource.data.chatId.split('_');
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.uid &&
+        request.auth.uid in request.resource.data.chatId.split('_') &&
+        request.resource.data.keys().hasAll(['text', 'uid', 'email', 'timestamp', 'chatId']);
+      
+      // Users can update read status of messages they didn't send
+      allow update: if request.auth != null && 
+        request.auth.uid != resource.data.uid &&
+        request.auth.uid in resource.data.chatId.split('_') &&
+        request.resource.data.keys().hasAll(['read']);
+      
+      // Users can delete their own messages
+      allow delete: if request.auth != null && 
+        request.auth.uid == resource.data.uid &&
+        request.auth.uid in resource.data.chatId.split('_');
+    }
+    
+    // Chat messages collection - for the new chat structure
+    match /chats/{chatId}/messages/{messageId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null && 
+        request.auth.uid == request.resource.data.uid;
+      allow delete: if request.auth != null && 
+        request.auth.uid == resource.data.uid;
+    }
+  }
+}
